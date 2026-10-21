@@ -18,6 +18,13 @@ type Resolved<K extends keyof TriCore> = TriCore[K] extends (...args: any[]) => 
 // The drift that motivated generating declarations: cacheDelete resolves a boolean.
 export type CacheDeleteIsBoolean = Expect<Equal<Resolved<'cacheDelete'>, boolean>>;
 export type CacheGetIsBuffer = Expect<Equal<Resolved<'cacheGet'>, Buffer | null>>;
+
+// Every metric and quantization the server accepts is a value the options take.
+type CreateOptions = Parameters<TriCore['vectorCreateCollection']>[2];
+export const newestCollectionOptions: NonNullable<CreateOptions>[] = [
+  { metric: 'l1', quantization: 'binary' },
+  { metric: 'linf', quantization: 'int8' },
+];
 export type QueryIsRows = Expect<Equal<Resolved<'query'>, Rows>>;
 export type ExecuteIsResponse = Expect<Equal<Resolved<'execute'>, Response>>;
 export type CancelIsNumber = Expect<Equal<Resolved<'cancel'>, number>>;

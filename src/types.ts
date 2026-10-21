@@ -126,7 +126,9 @@ export interface CacheStreamEntry {
 }
 
 export type VectorMetric = 'cosine' | 'dot' | 'l2' | 'l1' | 'linf';
-export type VectorQuantization = 'none' | 'int8';
+/** `binary`: one sign bit per coordinate plus a per-vector magnitude, about 32x
+ * smaller than f32, with a wider exact re-rank than `int8` gets. */
+export type VectorQuantization = 'none' | 'int8' | 'binary';
 export type GraphDirection = 'outgoing' | 'incoming' | 'both';
 
 export interface VectorItem {
