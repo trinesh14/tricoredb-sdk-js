@@ -273,8 +273,11 @@ const perCity = await db.documentAggregate('people', [
 ]);
 ```
 
-Filters: `all`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `inList`, `contains`, `and`.
-Stages: `match`, `group`, `sort`, `skip`, `limit`, `project`, `count`.
+Filters: `all`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `inList`, `nin`,
+`contains`, `containsAll`, `exists`, `regex`, `prefix`, `text`, `elemMatch`,
+`size`, `type`, `geoBox`, `geoNear`, `collated`, `and`, `or`, `not`.
+Stages: `match`, `group`, `sort`, `skip`, `limit`, `project`, `count`, `set`,
+`unwind`, `unset`, `replaceRoot`, `bucket`, `lookup`, `facet`, `graphLookup`.
 
 Also: `documentUpdate`, `documentDelete`, `documentListCollections`,
 `documentDropCollection`, `documentDropIndex`, `documentListIndexes`,
@@ -439,6 +442,23 @@ if (lock.acquired) {
   // pass lock.token to whatever the lock protects, then:
   await db.cacheLockRelease('locks', 'report', 'worker-1');
 }
+
+import { CacheGeo } from 'tricoredb';
+
+// Geospatial: members placed on the globe, searchable by radius or box.
+await db.cacheGeoAdd('geo', 'cities', [
+  { member: 'palermo', lon: 13.361, lat: 38.115 },
+  { member: 'catania', lon: 15.087, lat: 37.502 },
+]);
+const metres = await db.cacheGeoDist('geo', 'cities', 'palermo', 'catania');
+const near = await db.cacheGeoSearch('geo', 'cities', CacheGeo.member('palermo'), CacheGeo.radius(200_000));
+
+// Streams with consumer groups: each entry is delivered once per group,
+// stays pending until acknowledged.
+await db.cacheXGroupCreate('events', 'orders', 'workers', '0');
+const batch = await db.cacheXReadGroup('events', 'orders', 'workers', 'worker-1', 10);
+await db.cacheXAck('events', 'orders', 'workers', batch.entries.map((e) => e.id));
+const stuck = await db.cacheXPending('events', 'orders', 'workers');
 ```
 
 | Group | Methods |
@@ -446,6 +466,8 @@ if (lock.acquired) {
 | Keys | `cacheMGet`, `cacheMSet`, `cacheSetIf`, `cacheCompareAndSwap`, `cacheGetDel`, `cacheGetSet`, `cacheGetEx`, `cacheAppend`, `cacheExpireAt` |
 | Freshness | `cacheSetFresh`, `cacheGetFresh`, `cacheSetMissing`, `cacheWarm` |
 | Sorted sets | `cacheZAdd`, `cacheZRem`, `cacheZScore`, `cacheZCard`, `cacheZRank`, `cacheZRange`, `cacheZRangeWithScores`, `cacheZRangeByScore`, `cacheZRangeByScoreWithScores`, `cacheZIncrBy` |
+| Geospatial | `cacheGeoAdd`, `cacheGeoPos`, `cacheGeoDist`, `cacheGeoSearch` (with `CacheGeo`) |
+| Stream groups | `cacheXGroupCreate`, `cacheXReadGroup`, `cacheXAck`, `cacheXPending` |
 | Locks | `cacheLockAcquire`, `cacheLockRenew`, `cacheLockRelease` |
 | Bitmaps | `cacheSetBit`, `cacheGetBit`, `cacheBitCount`, `cacheBitPos`, `cacheBitOp` |
 | HyperLogLog | `cachePfAdd`, `cachePfCount`, `cachePfMerge` |

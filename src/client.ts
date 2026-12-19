@@ -58,6 +58,12 @@ import type {
   CacheExpiryValue,
   CacheFreshRead,
   CacheFreshWrite,
+  CacheGeoCenter,
+  CacheGeoMember,
+  CacheGeoPosition,
+  CacheGeoSearchHit,
+  CacheGeoSearchResult,
+  CacheGeoShape,
   CacheKeyInfo,
   CacheListEnd,
   CacheListPop,
@@ -75,6 +81,9 @@ import type {
   CacheSetCondition,
   CacheStats,
   CacheStreamEntry,
+  CacheStreamGroupCreated,
+  CacheStreamPending,
+  CacheStreamReadGroup,
   CacheSwapResult,
   CacheTrimResult,
   CacheWarmResult,
@@ -1362,6 +1371,178 @@ export class TriCore {
     );
     const j = jsonData(resp, 'cache poll');
     return { messages: j.messages || [], next: j.next };
+  }
+
+  // -- cache: geospatial (sorted-set backed) ------------------------------------
+
+  /**
+   * Place members on the globe, storing each as a geohash score in a sorted
+   * set. Re-adding a member moves it. Resolves `{ added, updated }`, as `ZAdd`
+   * does. A longitude or latitude outside the Web Mercator bounds is refused
+   * and nothing is written.
+   */
+  async cacheGeoAdd(
+    namespace: string,
+    key: string,
+    members: ReadonlyArray<CacheGeoMember>,
+    database = 'main',
+  ): Promise<CacheZAddResult> {
+    if (!Array.isArray(members) || members.length === 0) {
+      throw new TriCoreError('members must be a non-empty array');
+    }
+    const wire = members.map((m) => ({ member: bytes(m.member, 'member'), lon: m.lon, lat: m.lat }));
+    const resp = await this.request({ Cache: { GeoAdd: { namespace, key, members: wire } } }, database);
+    const j = jsonData(resp, 'cache geoadd');
+    return { added: j.added, updated: j.updated };
+  }
+
+  /** Each member's position in order, null where the member is not in the set. */
+  async cacheGeoPos(
+    namespace: string,
+    key: string,
+    members: ReadonlyArray<CacheBytes>,
+    database = 'main',
+  ): Promise<(CacheGeoPosition | null)[]> {
+    const resp = await this.request(
+      { Cache: { GeoPos: { namespace, key, members: byteArrays(members, 'members') } } },
+      database,
+    );
+    const positions = jsonData(resp, 'cache geopos').positions || [];
+    return positions.map((p: { lon: number; lat: number } | null) =>
+      p && typeof p.lon === 'number' ? { lon: p.lon, lat: p.lat } : null,
+    );
+  }
+
+  /** Metres between two members, or null when either is absent. */
+  async cacheGeoDist(
+    namespace: string,
+    key: string,
+    from: CacheBytes,
+    to: CacheBytes,
+    database = 'main',
+  ): Promise<number | null> {
+    const resp = await this.request(
+      { Cache: { GeoDist: { namespace, key, from: bytes(from, 'from'), to: bytes(to, 'to') } } },
+      database,
+    );
+    const d = jsonData(resp, 'cache geodist').distance_m;
+    return typeof d === 'number' ? d : null;
+  }
+
+  /**
+   * Members within a shape around a centre. The centre is an existing member
+   * (`CacheGeo.member`) or a point (`CacheGeo.point`); the shape is a circle
+   * (`CacheGeo.radius`) or a box (`CacheGeo.box`). Hits come nearest-first
+   * unless `opts.farthestFirst` is set; `opts.limit` caps the count.
+   */
+  async cacheGeoSearch(
+    namespace: string,
+    key: string,
+    from: CacheGeoCenter,
+    within: CacheGeoShape,
+    opts: { farthestFirst?: boolean; limit?: number | null } = {},
+    database = 'main',
+  ): Promise<CacheGeoSearchResult> {
+    const center =
+      'Member' in from ? { Member: bytes((from as { Member: CacheBytes }).Member, 'from member') } : from;
+    const resp = await this.request(
+      {
+        Cache: {
+          GeoSearch: {
+            namespace,
+            key,
+            from: center,
+            within,
+            farthest_first: !!opts.farthestFirst,
+            limit: opts.limit ?? null,
+          },
+        },
+      },
+      database,
+    );
+    const j = jsonData(resp, 'cache geosearch');
+    const members = (j.members || []).map(
+      (m: { member: number[]; distance_m: number; lon: number; lat: number }): CacheGeoSearchHit => ({
+        member: Buffer.from(m.member),
+        distanceM: m.distance_m,
+        lon: m.lon,
+        lat: m.lat,
+      }),
+    );
+    return { count: j.count, members };
+  }
+
+  // -- cache: stream consumer groups --------------------------------------------
+
+  /**
+   * Create a consumer group reading from `start` (an id, `0` for the whole
+   * stream, or `$` for only entries added after now). Resolves the group and
+   * the last-delivered id it begins from.
+   */
+  async cacheXGroupCreate(
+    namespace: string,
+    key: string,
+    group: string,
+    start = '$',
+    database = 'main',
+  ): Promise<CacheStreamGroupCreated> {
+    const resp = await this.request(
+      { Cache: { XGroupCreate: { namespace, key, group, start } } },
+      database,
+    );
+    const j = jsonData(resp, 'cache xgroupcreate');
+    return { created: !!j.created, group: j.group, last: j.last };
+  }
+
+  /**
+   * Deliver entries not yet handed to this group to `consumer`; they stay
+   * pending until acknowledged with `cacheXAck`.
+   */
+  async cacheXReadGroup(
+    namespace: string,
+    key: string,
+    group: string,
+    consumer: string,
+    count: number | null = null,
+    database = 'main',
+  ): Promise<CacheStreamReadGroup> {
+    const resp = await this.request(
+      { Cache: { XReadGroup: { namespace, key, group, consumer, count } } },
+      database,
+    );
+    const j = jsonData(resp, 'cache xreadgroup');
+    return { entries: streamEntries(j), count: j.count };
+  }
+
+  /** Acknowledge delivered entries, removing them from the group's pending set. */
+  async cacheXAck(
+    namespace: string,
+    key: string,
+    group: string,
+    ids: ReadonlyArray<string>,
+    database = 'main',
+  ): Promise<number> {
+    const resp = await this.request({ Cache: { XAck: { namespace, key, group, ids } } }, database);
+    return jsonData(resp, 'cache xack').acknowledged;
+  }
+
+  /** The group's pending entries: each id, the consumer holding it, and its delivery count. */
+  async cacheXPending(
+    namespace: string,
+    key: string,
+    group: string,
+    database = 'main',
+  ): Promise<CacheStreamPending> {
+    const resp = await this.request({ Cache: { XPending: { namespace, key, group } } }, database);
+    const j = jsonData(resp, 'cache xpending');
+    const pending = (j.pending || []).map(
+      (p: { id: string; consumer: string; deliveries: number }) => ({
+        id: p.id,
+        consumer: p.consumer,
+        deliveries: p.deliveries,
+      }),
+    );
+    return { group: j.group, pending, count: j.count };
   }
 
   // -- document ---------------------------------------------------------------

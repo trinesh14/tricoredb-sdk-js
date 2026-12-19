@@ -9,6 +9,24 @@ export type JsonObject = { [k: string]: Json };
 /** A `DocumentFilter` in the server's externally-tagged wire form. */
 export type DocumentFilterValue = 'All' | { [variant: string]: unknown };
 
+/** The JSON types a `DocFilter.type` predicate can name. */
+export type FieldTypeName =
+  | 'String'
+  | 'Number'
+  | 'Integer'
+  | 'Boolean'
+  | 'Object'
+  | 'Array'
+  | 'Null';
+
+/** How `DocFilter.collated` compares strings. */
+export interface DocCollation {
+  /** Compare ignoring case (Unicode lowercase folding). */
+  case_insensitive?: boolean;
+  /** Order runs of digits by value, so `item2` sorts before `item10`. */
+  numeric?: boolean;
+}
+
 /** One `AggregateStage` in the server's externally-tagged wire form. */
 export type AggregateStageValue = { [variant: string]: unknown };
 
@@ -123,6 +141,69 @@ export interface CacheStreamEntry {
   id: string;
   fields: [Buffer, Buffer][];
   text: Record<string, string>;
+}
+
+/** One member of a sorted set, placed on the globe for the `cacheGeo*` methods. */
+export interface CacheGeoMember {
+  member: CacheBytes;
+  /** Longitude in degrees, -180..=180. */
+  lon: number;
+  /** Latitude in degrees, -85.05112878..=85.05112878 (Web Mercator bounds). */
+  lat: number;
+}
+
+/** Where a member sits, as `cacheGeoPos` reports it; null for an absent member. */
+export interface CacheGeoPosition {
+  lon: number;
+  lat: number;
+}
+
+/** The centre of a `cacheGeoSearch`: an existing member, or an explicit point. */
+export type CacheGeoCenter = { Member: CacheBytes } | { Point: { lon: number; lat: number } };
+
+/** The area a `cacheGeoSearch` covers: a circle by radius, or an axis-aligned box. */
+export type CacheGeoShape =
+  | { Radius: { radius_m: number } }
+  | { Box: { width_m: number; height_m: number } };
+
+/** One hit from `cacheGeoSearch`, with its distance from the centre in metres. */
+export interface CacheGeoSearchHit {
+  member: Buffer;
+  distanceM: number;
+  lon: number;
+  lat: number;
+}
+
+export interface CacheGeoSearchResult {
+  count: number;
+  members: CacheGeoSearchHit[];
+}
+
+/** The outcome of `cacheXGroupCreate`: the group, and the last-delivered id it starts from. */
+export interface CacheStreamGroupCreated {
+  created: boolean;
+  group: string;
+  last: string;
+}
+
+/** What `cacheXReadGroup` delivered to a consumer: new entries, now pending acknowledgement. */
+export interface CacheStreamReadGroup {
+  entries: CacheStreamEntry[];
+  count: number;
+}
+
+/** One entry a consumer has read but not yet acknowledged. */
+export interface CacheStreamPendingEntry {
+  id: string;
+  consumer: string;
+  deliveries: number;
+}
+
+/** The pending (delivered, unacknowledged) entries of a consumer group. */
+export interface CacheStreamPending {
+  group: string;
+  pending: CacheStreamPendingEntry[];
+  count: number;
 }
 
 export type VectorMetric = 'cosine' | 'dot' | 'l2' | 'l1' | 'linf';

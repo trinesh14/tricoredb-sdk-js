@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Cache geospatial methods: `cacheGeoAdd`, `cacheGeoPos`, `cacheGeoDist` and
+  `cacheGeoSearch`, backed by sorted-set geohash scores. `cacheGeoSearch` takes
+  a centre and shape built with the new `CacheGeo` helper (`member`, `point`,
+  `radius`, `box`).
+- Cache stream consumer groups: `cacheXGroupCreate`, `cacheXReadGroup`,
+  `cacheXAck` and `cacheXPending`, so a stream can be consumed once-per-group
+  with pending-entry tracking.
+- Document filter builders for the server's full predicate vocabulary: `nin`,
+  `containsAll`, `exists`, `regex`, `prefix`, `text`, `elemMatch`, `size`,
+  `type`, `geoBox`, `geoNear`, `collated`, `or` and `not` (joining the existing
+  `and`).
+- Aggregation stage builders: `set`, `unwind`, `unset`, `replaceRoot`,
+  `bucket`, `lookup`, `facet` and `graphLookup`.
+- All of the above need a server that supports the operations; an older server
+  answers them with an error.
+
 ### Changed
 
 - Against server 0.1.0-rc.3 and later, a `begin()` inside an open session
