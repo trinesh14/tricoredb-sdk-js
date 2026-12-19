@@ -576,14 +576,17 @@ export class TriCore {
   }
 
   private _queryCacheKey(database: string, sql: string, args: ReadonlyArray<SqlValue> | null): string {
-    return crypto
-      .createHash('sha256')
-      .update(database, 'utf8')
-      .update('\n', 'utf8')
-      .update(sql, 'utf8')
-      .update('\n', 'utf8')
-      .update(JSON.stringify(args ?? null), 'utf8')
-      .digest('hex');
+    // Length-prefix each part so no part's contents can be read as a delimiter:
+    // (db 'a\nb', sql 'c') and (db 'a', sql 'b\nc') must not hash alike.
+    const hash = crypto.createHash('sha256');
+    for (const part of [database, sql, JSON.stringify(args ?? null)]) {
+      const b = Buffer.from(part, 'utf8');
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(b.length, 0);
+      hash.update(len);
+      hash.update(b);
+    }
+    return hash.digest('hex');
   }
 
   private _serializeRows(rows: Rows): string {
@@ -591,13 +594,19 @@ export class TriCore {
   }
 
   private _rowsFromCache(value: Buffer): Rows {
-    let parsed: { columns?: string[]; rows?: string[][] };
+    let parsed: { columns?: unknown; rows?: unknown };
     try {
       parsed = JSON.parse(value.toString('utf8'));
     } catch {
       throw new ProtocolError('queryCached: the cached entry is not valid JSON');
     }
-    return new Rows(parsed.columns || [], parsed.rows || []);
+    // A cache entry is untrusted (anyone with write access to the namespace can
+    // set it): fail loudly on a payload that is not a rows shape rather than
+    // silently returning empty rows.
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.columns) || !Array.isArray(parsed.rows)) {
+      throw new ProtocolError('queryCached: the cached entry is not a rows payload');
+    }
+    return new Rows(parsed.columns as string[], parsed.rows as string[][]);
   }
 
   // -- cache ------------------------------------------------------------------

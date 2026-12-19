@@ -140,6 +140,18 @@ describe('queryCached', () => {
     assert.equal(state.setFresh, 0, 'another caller holds the lease, so we leave the entry alone');
   });
 
+  it('rejects a cached entry that is not a rows payload (poisoned/garbage)', async () => {
+    // Seed under the real key by caching once, then overwrite with bytes the
+    // SDK did not write, as a namespace writer could.
+    await db.queryCached('SELECT 1 AS n', null, { ttlMs: 60_000 });
+    const k = Object.keys(state.store)[0];
+    state.store[k] = Array.from(Buffer.from('"not a rows object"', 'utf8'));
+    await assert.rejects(
+      () => db.queryCached('SELECT 1 AS n', null, { ttlMs: 60_000 }),
+      /not a rows payload/,
+    );
+  });
+
   it('queryCacheInvalidate deletes the entry for the same sql and args', async () => {
     await db.queryCached('SELECT 1 AS n', null, { ttlMs: 60_000 });
     const [stored] = Object.keys(state.store);
