@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `queryCached` and `queryCacheInvalidate`: cache-aside over `query()`. A hit
+  returns the rows from the cache without running the SQL; a miss runs the query
+  once and stores the result for `opts.ttlMs` (required — no implicit
+  "cache for ever"). The default key is a stable hash of the database, SQL and
+  bound args. `opts.stampede` switches to stale-while-revalidate with
+  lease-based stampede protection; `opts.force` recomputes and overwrites. A
+  convenience layer over existing cache ops — no server change.
 - Cache geospatial methods: `cacheGeoAdd`, `cacheGeoPos`, `cacheGeoDist` and
   `cacheGeoSearch`, backed by sorted-set geohash scores. `cacheGeoSearch` takes
   a centre and shape built with the new `CacheGeo` helper (`member`, `point`,

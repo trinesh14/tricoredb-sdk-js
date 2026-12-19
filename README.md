@@ -167,6 +167,30 @@ res.warnings;   // non-fatal server warnings
   need (`Number(...)`, `BigInt(...)`, a decimal library, …).
 - `execute()` returns a `Response` for statements that do not return rows.
 
+#### Caching a query
+
+`queryCached()` is cache-aside over `query()`: a hit returns the rows from the
+cache without touching the SQL engine; a miss runs the query once and stores the
+result. The TTL is the one required parameter.
+
+```js
+// Runs once, then served from the cache for a minute.
+const rows = await db.queryCached('SELECT * FROM users WHERE city = ?', ['London'], { ttlMs: 60_000 });
+
+// Stale-while-revalidate with lease-based stampede protection: a crowd of
+// concurrent misses does not all run the query.
+const hot = await db.queryCached('SELECT * FROM leaderboard', null, { ttlMs: 30_000, stampede: true });
+
+// After a write, drop the entry (same sql + args) so the next read is fresh.
+await db.queryCacheInvalidate('SELECT * FROM users WHERE city = ?', ['London']);
+```
+
+The default key is a stable hash of the database, the SQL and the bound args, so
+identical calls share an entry; override it with `opts.key` / `opts.namespace`.
+`opts.force` recomputes and overwrites. Only the rows are cached (not warnings or
+diagnostics), so don't cache a query whose result depends on the current time,
+randomness or the calling identity unless the key separates those out.
+
 ### Parameters
 
 Use `?` placeholders (or `$1`, `$2`, …). Values are sent separately from the SQL

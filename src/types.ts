@@ -402,6 +402,44 @@ export interface CacheZAddResult {
   updated: number;
 }
 
+/**
+ * How `queryCached` caches a read. `ttlMs` is required: a query cache with no
+ * expiry serves stale data forever after the first write, so there is no
+ * implicit "cache for ever".
+ */
+export interface QueryCacheOptions {
+  /** How long a cached result stays valid, in milliseconds. Must be positive. */
+  ttlMs: number;
+  /** Cache namespace to store under. Default `'query_cache'`. */
+  namespace?: string;
+  /**
+   * The cache key. Default: a stable hash of the database, the SQL text and the
+   * bound arguments, so two calls with the same query and args share an entry.
+   */
+  key?: string;
+  /**
+   * Skip the cache read and recompute, overwriting the entry. Use this to
+   * refresh after a write that the query would otherwise read stale.
+   */
+  force?: boolean;
+  /**
+   * Use stale-while-revalidate with lease-based stampede protection
+   * (`cacheGetFresh`/`cacheSetFresh`) instead of a plain read-through, so a
+   * crowd of concurrent misses does not all run the query. A stale result is
+   * served at once while one caller refreshes it.
+   */
+  stampede?: boolean;
+  /**
+   * How long a `stampede` result reads as fresh before going stale, in
+   * milliseconds. Default: `ttlMs`. Only used when `stampede` is set.
+   */
+  freshMs?: number;
+  /** The owner token for the `stampede` lease. Default: a random id per call. */
+  owner?: string;
+  /** How long the `stampede` recompute lease lasts, in milliseconds. Default 5000. */
+  leaseMs?: number;
+}
+
 /** `token` is the fencing token: it only ever rises for one lock. Null when the lock is held by `holder`. */
 export interface CacheLock {
   acquired: boolean;

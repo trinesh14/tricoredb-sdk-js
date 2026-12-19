@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import * as net from 'node:net';
 import * as tls from 'node:tls';
 
@@ -145,6 +146,7 @@ import type {
   JsonObject,
   LlmOptions,
   LlmSource,
+  QueryCacheOptions,
   SqlValue,
   TransactionStatement,
   TransactionSummary,
@@ -508,6 +510,94 @@ export class TriCore {
       return new Rows(r.columns || [], r.rows || []);
     }
     throw new ProtocolError(`expected Rows, got ${kindOf(data)}`);
+  }
+
+  /**
+   * Run a read and cache its rows (cache-aside). On a hit the rows come from
+   * the cache without touching the SQL engine; on a miss the query runs and
+   * its result is stored for `opts.ttlMs`. The default key is a stable hash of
+   * the database, the SQL and the bound args, so identical calls share an
+   * entry. Set `opts.stampede` for stale-while-revalidate with lease-based
+   * stampede protection, or `opts.force` to recompute and overwrite.
+   *
+   * Only the rows are cached, not warnings or diagnostics. Do not cache a query
+   * whose result depends on the current time, randomness or the calling
+   * identity unless the key separates those out.
+   */
+  async queryCached(
+    sql: string,
+    args: ReadonlyArray<SqlValue> | null = null,
+    opts: QueryCacheOptions = { ttlMs: 0 },
+    database = 'main',
+  ): Promise<Rows> {
+    const ttlMs = opts.ttlMs;
+    if (typeof ttlMs !== 'number' || !(ttlMs > 0)) {
+      throw new TriCoreError('queryCached: opts.ttlMs must be a positive number of milliseconds');
+    }
+    const namespace = opts.namespace ?? 'query_cache';
+    const key = opts.key ?? this._queryCacheKey(database, sql, args);
+
+    if (opts.stampede && !opts.force) {
+      const owner = opts.owner ?? crypto.randomUUID();
+      const leaseMs = opts.leaseMs ?? 5000;
+      const read = await this.cacheGetFresh(namespace, key, owner, leaseMs, database);
+      const weCompute = read.lease || read.refresh;
+      // Serve the cached (fresh, or stale-but-someone-else-refreshes) value.
+      if (read.value && !weCompute) return this._rowsFromCache(read.value);
+      // Either we hold the lease / refresh duty, or there is no value to serve.
+      const rows = await this.query(sql, args, database);
+      // Only the caller the server picked writes the entry, so a crowd of
+      // concurrent misses does not all store.
+      if (weCompute) {
+        await this.cacheSetFresh(namespace, key, this._serializeRows(rows), opts.freshMs ?? ttlMs, ttlMs, database);
+      }
+      return rows;
+    }
+
+    if (!opts.force) {
+      const hit = await this.cacheGet(namespace, key, database);
+      if (hit !== null) return this._rowsFromCache(hit);
+    }
+    const rows = await this.query(sql, args, database);
+    await this.cacheSet(namespace, key, this._serializeRows(rows), ttlMs, database);
+    return rows;
+  }
+
+  /** Drop a `queryCached` entry, e.g. after a write. Pass the same `sql`/`args` (and key/namespace) used to cache it. */
+  async queryCacheInvalidate(
+    sql: string,
+    args: ReadonlyArray<SqlValue> | null = null,
+    opts: { namespace?: string; key?: string } = {},
+    database = 'main',
+  ): Promise<boolean> {
+    const namespace = opts.namespace ?? 'query_cache';
+    const key = opts.key ?? this._queryCacheKey(database, sql, args);
+    return this.cacheDelete(namespace, key, database);
+  }
+
+  private _queryCacheKey(database: string, sql: string, args: ReadonlyArray<SqlValue> | null): string {
+    return crypto
+      .createHash('sha256')
+      .update(database, 'utf8')
+      .update('\n', 'utf8')
+      .update(sql, 'utf8')
+      .update('\n', 'utf8')
+      .update(JSON.stringify(args ?? null), 'utf8')
+      .digest('hex');
+  }
+
+  private _serializeRows(rows: Rows): string {
+    return JSON.stringify({ columns: rows.columns, rows: rows.rows });
+  }
+
+  private _rowsFromCache(value: Buffer): Rows {
+    let parsed: { columns?: string[]; rows?: string[][] };
+    try {
+      parsed = JSON.parse(value.toString('utf8'));
+    } catch {
+      throw new ProtocolError('queryCached: the cached entry is not valid JSON');
+    }
+    return new Rows(parsed.columns || [], parsed.rows || []);
   }
 
   // -- cache ------------------------------------------------------------------
