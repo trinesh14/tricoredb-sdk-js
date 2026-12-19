@@ -11,10 +11,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `queryCached` and `queryCacheInvalidate`: cache-aside over `query()`. A hit
   returns the rows from the cache without running the SQL; a miss runs the query
   once and stores the result for `opts.ttlMs` (required — no implicit
-  "cache for ever"). The default key is a stable hash of the database, SQL and
-  bound args. `opts.stampede` switches to stale-while-revalidate with
-  lease-based stampede protection; `opts.force` recomputes and overwrites. A
-  convenience layer over existing cache ops — no server change.
+  "cache for ever"). The default key is a stable (length-framed) hash of the
+  database, SQL, bound args and `opts.scope`. `opts.scope` binds an entry to an
+  identity or tenant so a result cached for one is never served to another —
+  set it for any query whose result depends on who is asking. `opts.stampede`
+  switches to stale-while-revalidate with lease-based stampede protection;
+  `opts.force` recomputes and overwrites. A cached entry that is not a rows
+  payload is rejected rather than served (a namespace writer could plant one).
+  A convenience layer over existing cache ops — no server change.
 - Cache geospatial methods: `cacheGeoAdd`, `cacheGeoPos`, `cacheGeoDist` and
   `cacheGeoSearch`, backed by sorted-set geohash scores. `cacheGeoSearch` takes
   a centre and shape built with the new `CacheGeo` helper (`member`, `point`,

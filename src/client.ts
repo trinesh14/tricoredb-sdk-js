@@ -535,7 +535,7 @@ export class TriCore {
       throw new TriCoreError('queryCached: opts.ttlMs must be a positive number of milliseconds');
     }
     const namespace = opts.namespace ?? 'query_cache';
-    const key = opts.key ?? this._queryCacheKey(database, sql, args);
+    const key = opts.key ?? this._queryCacheKey(database, sql, args, opts.scope ?? null);
 
     if (opts.stampede && !opts.force) {
       const owner = opts.owner ?? crypto.randomUUID();
@@ -567,19 +567,25 @@ export class TriCore {
   async queryCacheInvalidate(
     sql: string,
     args: ReadonlyArray<SqlValue> | null = null,
-    opts: { namespace?: string; key?: string } = {},
+    opts: { namespace?: string; key?: string; scope?: string } = {},
     database = 'main',
   ): Promise<boolean> {
     const namespace = opts.namespace ?? 'query_cache';
-    const key = opts.key ?? this._queryCacheKey(database, sql, args);
+    const key = opts.key ?? this._queryCacheKey(database, sql, args, opts.scope ?? null);
     return this.cacheDelete(namespace, key, database);
   }
 
-  private _queryCacheKey(database: string, sql: string, args: ReadonlyArray<SqlValue> | null): string {
+  private _queryCacheKey(
+    database: string,
+    sql: string,
+    args: ReadonlyArray<SqlValue> | null,
+    scope: string | null,
+  ): string {
     // Length-prefix each part so no part's contents can be read as a delimiter:
-    // (db 'a\nb', sql 'c') and (db 'a', sql 'b\nc') must not hash alike.
+    // (db 'a\nb', sql 'c') and (db 'a', sql 'b\nc') must not hash alike, and a
+    // scope is bound to the entry so one scope's rows never serve another.
     const hash = crypto.createHash('sha256');
-    for (const part of [database, sql, JSON.stringify(args ?? null)]) {
+    for (const part of [database, sql, JSON.stringify(args ?? null), scope ?? '']) {
       const b = Buffer.from(part, 'utf8');
       const len = Buffer.alloc(4);
       len.writeUInt32BE(b.length, 0);

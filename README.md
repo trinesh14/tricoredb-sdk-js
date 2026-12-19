@@ -181,15 +181,25 @@ const rows = await db.queryCached('SELECT * FROM users WHERE city = ?', ['London
 // concurrent misses does not all run the query.
 const hot = await db.queryCached('SELECT * FROM leaderboard', null, { ttlMs: 30_000, stampede: true });
 
-// After a write, drop the entry (same sql + args) so the next read is fresh.
+// Per-user / per-tenant: scope binds the entry to an identity, so one user's
+// cached rows are never served to another.
+const mine = await db.queryCached('SELECT * FROM documents', null, { ttlMs: 30_000, scope: `user:${userId}` });
+
+// After a write, drop the entry (same sql + args + scope) so the next read is fresh.
 await db.queryCacheInvalidate('SELECT * FROM users WHERE city = ?', ['London']);
 ```
 
-The default key is a stable hash of the database, the SQL and the bound args, so
-identical calls share an entry; override it with `opts.key` / `opts.namespace`.
-`opts.force` recomputes and overwrites. Only the rows are cached (not warnings or
-diagnostics), so don't cache a query whose result depends on the current time,
-randomness or the calling identity unless the key separates those out.
+The default key is a stable hash of the database, the SQL, the bound args and
+`scope`, so identical calls share an entry; override it with `opts.key` /
+`opts.namespace`. `opts.force` recomputes and overwrites. Only the rows are
+cached (not warnings or diagnostics).
+
+**Set `scope` whenever a query's result depends on who is asking** (row-level
+security, per-tenant filters, session context): without it, a result cached for
+one user can be served to the next. Likewise, don't cache a query whose result
+depends on the current time or randomness unless the key separates that out. A
+cache entry is only as private as the namespace it sits in — restrict cache
+*write* access so an entry cannot be poisoned.
 
 ### Parameters
 

@@ -413,10 +413,20 @@ export interface QueryCacheOptions {
   /** Cache namespace to store under. Default `'query_cache'`. */
   namespace?: string;
   /**
-   * The cache key. Default: a stable hash of the database, the SQL text and the
-   * bound arguments, so two calls with the same query and args share an entry.
+   * The cache key. Default: a stable hash of the database, the SQL text, the
+   * bound arguments and `scope`, so two calls with the same query, args and
+   * scope share an entry. An explicit key overrides `scope`.
    */
   key?: string;
+  /**
+   * An identity or tenant the cached result belongs to, mixed into the default
+   * key. Set it whenever the query's result depends on who is asking (row-level
+   * security, per-tenant filters, session context): a result cached under one
+   * scope is never served to another, so caching cannot leak one user's rows to
+   * the next. Leave it unset only for queries whose result is the same for
+   * everyone who may run them.
+   */
+  scope?: string;
   /**
    * Skip the cache read and recompute, overwriting the entry. Use this to
    * refresh after a write that the query would otherwise read stale.

@@ -52,7 +52,10 @@ function reply(state) {
     }
     if (cache && cache.Delete) {
       state.deleted = cache.Delete;
-      return env(rid, { Json: { deleted: true } });
+      const k = `${cache.Delete.namespace}|${cache.Delete.key}`;
+      const existed = k in state.store;
+      delete state.store[k];
+      return env(rid, { Json: { deleted: existed } });
     }
     return env(rid, { Json: {} });
   };
@@ -96,6 +99,30 @@ describe('queryCached', () => {
     await db.queryCached('SELECT ?', [1], { ttlMs: 60_000 });
     await db.queryCached('SELECT ?', [2], { ttlMs: 60_000 });
     assert.equal(state.queries, 2, 'args [1] shared a hit; args [2] missed');
+  });
+
+  it('scope isolates entries: one scope never serves another', async () => {
+    await db.queryCached('SELECT * FROM me', null, { ttlMs: 60_000, scope: 'user:1' });
+    await db.queryCached('SELECT * FROM me', null, { ttlMs: 60_000, scope: 'user:1' }); // hit
+    await db.queryCached('SELECT * FROM me', null, { ttlMs: 60_000, scope: 'user:2' }); // miss
+    assert.equal(state.queries, 2, 'user:1 shared a hit; user:2 got its own entry');
+    assert.equal(Object.keys(state.store).length, 2, 'the two scopes are stored under different keys');
+  });
+
+  it('scope and no-scope are distinct keys', async () => {
+    await db.queryCached('SELECT 1 AS n', null, { ttlMs: 60_000 });
+    await db.queryCached('SELECT 1 AS n', null, { ttlMs: 60_000, scope: 'user:1' });
+    assert.equal(state.queries, 2);
+    assert.equal(Object.keys(state.store).length, 2);
+  });
+
+  it('queryCacheInvalidate with a scope targets that scope only', async () => {
+    await db.queryCached('SELECT * FROM me', null, { ttlMs: 60_000, scope: 'user:1' });
+    await db.queryCached('SELECT * FROM me', null, { ttlMs: 60_000, scope: 'user:2' });
+    assert.equal(Object.keys(state.store).length, 2);
+    const ok = await db.queryCacheInvalidate('SELECT * FROM me', null, { scope: 'user:1' });
+    assert.equal(ok, true);
+    assert.equal(Object.keys(state.store).length, 1, "only user:1's entry was removed; user:2 remains");
   });
 
   it('force recomputes and overwrites even when a value is cached', async () => {
