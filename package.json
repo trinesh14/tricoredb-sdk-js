@@ -1,6 +1,6 @@
 {
   "name": "tricoredb",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "TriCoreDB client for Node.js: native tricore wire protocol, SQL, documents, vectors, graphs and cache, zero runtime dependencies.",
   "keywords": [
     "tricoredb",

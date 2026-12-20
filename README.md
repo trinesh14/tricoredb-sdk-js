@@ -37,7 +37,7 @@ SQL, documents, vectors, graphs and cache over one native connection.
 ## Requirements
 
 - Node.js **18** or later (tested on every major version from 18 to 26)
-- A TriCoreDB server speaking protocol 1.0 (`tricore-server` 0.1.0-rc.1 or later) —
+- A TriCoreDB server speaking protocol 1.0 (`tricore-server` 1.0.0-rc.1 or later) —
   see [Running a server](#running-a-server)
 
 ## Installation
@@ -56,8 +56,8 @@ The quickest way is the official Docker image,
 the server:
 
 ```bash
-docker run --rm -v tricoredb-dev:/var/lib/tricoredb -e TRICORE_ADMIN_PASSWORD --entrypoint /usr/local/bin/tricore trinesh14/tricoredb:0.1.0-rc.1-r2 auth init-admin --user admin --password-env TRICORE_ADMIN_PASSWORD --data-dir /var/lib/tricoredb/data
-docker run -d --name tricoredb-dev -p 127.0.0.1:8427:8427 -e TRICORE_TLS=off -e TRICORE_ENCRYPTION=off -e TRICORE_MODULES=all -v tricoredb-dev:/var/lib/tricoredb trinesh14/tricoredb:0.1.0-rc.1-r2
+docker run --rm -v tricoredb-dev:/var/lib/tricoredb -e TRICORE_ADMIN_PASSWORD --entrypoint /usr/local/bin/tricore trinesh14/tricoredb:1.0.0-rc.1 auth init-admin --user admin --password-env TRICORE_ADMIN_PASSWORD --data-dir /var/lib/tricoredb/data
+docker run -d --name tricoredb-dev -p 127.0.0.1:8427:8427 -e TRICORE_TLS=off -e TRICORE_ENCRYPTION=off -e TRICORE_MODULES=all -v tricoredb-dev:/var/lib/tricoredb trinesh14/tricoredb:1.0.0-rc.1
 ```
 
 The [Quick start](#quick-start) below then connects as `admin` with that
@@ -658,10 +658,14 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 | --- | --- | --- |
 | 0.1.x, 0.2.x | 18 – 26 | 1.0 |
 | 0.3.x | 18 – 26 | 1.0 |
+| 1.0.x | 18 – 26 | 1.0 |
 
-0.3 adds methods for the operations of server 0.1.0-rc.3. They need that server
-or a later one; the methods of earlier releases work against older servers as
-before.
+1.0 is the first stable release of the SDK; its surface is that of 0.3 plus the
+cache-aside `queryCached`/`queryCacheInvalidate` layer, cache geospatial and
+stream consumer-group methods, the full document filter and aggregation-stage
+builders, and `'binary'` vector quantization. 0.3 added methods for the
+operations of server 0.1.0-rc.3. All of these need a recent enough server; the
+methods of earlier releases work against older servers as before.
 
 This package follows [semantic versioning](https://semver.org). See
 [CHANGELOG.md](CHANGELOG.md) for release notes.
